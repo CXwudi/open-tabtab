@@ -1,0 +1,84 @@
+[tools]
+node = "26"
+pnpm = "12"
+oxlint = "1.97"
+oxfmt = "0.82"
+"npm:tsrs" = "7.1.0-rc.2"
+agent-browser = "0.45"
+
+[tasks.install]
+description = "Install dependencies and generate WXT types"
+run = "pnpm install"
+
+[tasks.prepare]
+description = "Generate WXT types and tsconfig"
+run = "pnpm exec wxt prepare"
+
+[tasks.dev]
+description = "Start WXT development server for Chrome MV3"
+run = "pnpm dev"
+
+[tasks.build]
+description = "Build production Chrome MV3 extension bundle"
+wait_for = ["prepare", "lint", "typecheck", "test"]
+run = "pnpm build"
+
+[tasks.zip]
+description = "Package production zip for Chrome Web Store"
+run = "pnpm zip"
+
+[tasks.fmt]
+description = "Format codebase with Oxfmt"
+run = "oxfmt"
+
+[tasks."fmt:check"]
+description = "Check formatting with Oxfmt"
+run = "oxfmt --check"
+
+[tasks.lint]
+description = "Run Oxlint type-aware linting and type-checking"
+depends = ["prepare"]
+run = "oxlint --type-aware --type-check"
+
+[tasks."lint:fix"]
+description = "Run Oxlint type-aware linting with auto-fix"
+depends = ["prepare"]
+run = "oxlint --type-aware --type-check --fix"
+
+[tasks.check]
+description = "Run format check and type-aware lint"
+depends = ["fmt:check", "lint"]
+
+[tasks.fix]
+description = "Auto-format and apply safe lint fixes"
+depends = ["lint:fix"]
+run = "oxfmt"
+
+[tasks.typecheck]
+description = "Run TypeScript compiler type-check"
+depends = ["prepare"]
+run = "pnpm exec tsc --noEmit"
+
+[tasks.test]
+description = "Run Vitest unit test suite once"
+depends = ["prepare"]
+run = "pnpm test"
+
+[tasks."test:watch"]
+description = "Run Vitest in interactive watch mode"
+run = "pnpm test:watch"
+
+[tasks.ci]
+description = "Run full headless-browser-free CI verification gate"
+depends = ["check", "typecheck", "test", "build"]
+
+[tasks.browser]
+description = "Build and launch Chromium with the MV3 extension loaded in agent-browser"
+depends = ["build"]
+env = { AGENT_BROWSER_NO_VERSION_CHECK = "1" }
+run = 'agent-browser --session open-tabtab --relaunch --extension "{{config_root}}/.output/chrome-mv3" open chrome://newtab'
+
+[tasks."browser:close"]
+description = "Close the open-tabtab agent-browser session"
+env = { AGENT_BROWSER_NO_VERSION_CHECK = "1" }
+run = "agent-browser --session open-tabtab close"

@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# WXT generated files & build outputs
+.wxt/
+.output/
+
+# Test & coverage outputs
+coverage/
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Local env, scratch, and browser screenshots
+.env
+.env.*
+!.env.example
+*.png
+!public/icon/*.png
+*.webm
+*.mp4
+*.har
