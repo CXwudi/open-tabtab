@@ -3,7 +3,7 @@ import { browser } from "wxt/browser";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { cn } from "@/lib/utils";
 
-describe("Phase 1 scaffold smoke checks", () => {
+describe("Open TabTab smoke checks", () => {
   beforeEach(() => {
     fakeBrowser.reset();
   });
