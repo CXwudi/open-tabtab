@@ -178,6 +178,7 @@ export interface OpenCollectionTabsOptions {
 
 export interface OpenCollectionTabsResult {
   createdTabIds: number[];
+  openedItemIds: string[];
   groupId: number | null;
 }
 
@@ -607,10 +608,11 @@ export async function openCollectionTabs(
   );
 
   if (tabItems.length === 0) {
-    return { createdTabIds: [], groupId: null };
+    return { createdTabIds: [], openedItemIds: [], groupId: null };
   }
 
   const createdTabIds: number[] = [];
+  const openedItemIds: string[] = [];
   for (const item of tabItems) {
     try {
       const created = await browser.tabs.create({
@@ -619,6 +621,7 @@ export async function openCollectionTabs(
       });
       if (typeof created.id === "number") {
         createdTabIds.push(created.id);
+        openedItemIds.push(item.id);
       }
     } catch {
       // Continue opening remaining tabs so one rejected URL does not lose partial progress.
@@ -627,7 +630,7 @@ export async function openCollectionTabs(
 
   const [firstTabId, ...restTabIds] = createdTabIds;
   if (firstTabId === undefined) {
-    return { createdTabIds: [], groupId: null };
+    return { createdTabIds: [], openedItemIds: [], groupId: null };
   }
 
   let groupId: number | null = null;
@@ -662,5 +665,5 @@ export async function openCollectionTabs(
     }
   }
 
-  return { createdTabIds, groupId };
+  return { createdTabIds, openedItemIds, groupId };
 }

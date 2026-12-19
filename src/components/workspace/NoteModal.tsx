@@ -61,6 +61,8 @@ function NoteModalSession({
   const [title, setTitle] = useState(initialTitle);
   const [content, setContent] = useState(initialContent);
   const [mode, setMode] = useState<NoteModalMode>(initialMode);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const draftRef = useRef({ title: initialTitle, content: initialContent });
   const baselineRef = useRef({ title: initialTitle, content: initialContent });
@@ -82,6 +84,7 @@ function NoteModalSession({
       return;
     }
     committedRef.current = true;
+    setSaveError(null);
 
     const baseline = baselineRef.current;
     const draft = draftRef.current;
@@ -90,12 +93,23 @@ function NoteModalSession({
       ? hasContent
       : draft.title !== baseline.title || draft.content !== baseline.content;
 
-    if (shouldSave) {
-      void Promise.resolve(onSave({ title: draft.title, content: draft.content })).catch(
-        () => undefined,
-      );
+    if (!shouldSave) {
+      onClose();
+      return;
     }
-    onClose();
+
+    setSaving(true);
+    void Promise.resolve(onSave({ title: draft.title, content: draft.content }))
+      .then(() => {
+        onClose();
+      })
+      .catch((error) => {
+        committedRef.current = false;
+        setSaving(false);
+        setSaveError(
+          error instanceof Error ? error.message : "Could not save note. Please try again.",
+        );
+      });
   }, [isCreating, onClose, onSave]);
 
   const handleTitleChange = (nextTitle: string) => {
@@ -198,10 +212,16 @@ function NoteModalSession({
           </div>
         </Tabs>
 
-        <div className="flex items-center justify-between border-t border-border bg-muted/25 px-5 py-2.5 text-xs text-muted-foreground">
-          <span>Auto-saves on close · Cmd/Ctrl + Enter or Esc to save &amp; close</span>
-          <Button type="button" size="sm" onClick={commitAndClose}>
-            Done
+        <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/25 px-5 py-2.5 text-xs text-muted-foreground">
+          {saveError ? (
+            <span role="alert" className="min-w-0 flex-1 truncate font-medium text-destructive">
+              {saveError}
+            </span>
+          ) : (
+            <span>Auto-saves on close · Cmd/Ctrl + Enter or Esc to save &amp; close</span>
+          )}
+          <Button type="button" size="sm" disabled={saving} onClick={commitAndClose}>
+            {saving ? "Saving..." : "Done"}
           </Button>
         </div>
       </DialogContent>

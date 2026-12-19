@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { WorkbenchLayout } from "@/components/layout/WorkbenchLayout";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  WorkbenchLayout,
+  type WorkbenchNavigationRequest,
+} from "@/components/layout/WorkbenchLayout";
+import { SearchDialog } from "@/components/search/SearchDialog";
+import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { SyncDialog } from "@/components/settings/SyncDialog";
 import { useLiveTabs } from "@/hooks/useLiveTabs";
 import { useSettings } from "@/hooks/useSettings";
 import { useWorkspace } from "@/hooks/useWorkspace";
-import type { Space, ThemeMode } from "@/types/schema";
+import type { SavedNoteItem, Space, ThemeMode } from "@/types/schema";
 
 type ActivePanel = "search" | "settings" | "sync" | null;
 
@@ -44,8 +41,8 @@ const FALLBACK_SPACE: Space = {
 
 /**
  * Root New Tab dashboard component coordinating persisted workspace state,
- * user settings, live browser tabs/groups, theme synchronization, and active
- * Space resolution.
+ * user settings, live browser tabs/groups, theme synchronization, active
+ * Space resolution, and global Search / Settings / Sync modals.
  */
 export default function App() {
   const workspaceState = useWorkspace();
@@ -56,11 +53,15 @@ export default function App() {
 
   const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
   const [activePanel, setActivePanel] = useState<ActivePanel>(null);
+  const [navigationRequest, setNavigationRequest] = useState<WorkbenchNavigationRequest | null>(
+    null,
+  );
   const creatingFallbackSpaceRef = useRef(false);
   const healingSpaceIdRef = useRef<string | null>(null);
+  const navigationSeqRef = useRef(0);
 
   const { addSpace } = workspaceState;
-  const { updateSettings } = settingsState;
+  const { expandCollection, updateSettings } = settingsState;
 
   useThemeEffect(settingsState.settings.theme);
 
@@ -137,22 +138,40 @@ export default function App() {
     [persistedSpaceId, updateSettings],
   );
 
-  const panelMeta: Record<Exclude<ActivePanel, null>, { title: string; description: string }> = {
-    search: {
-      title: "Search Tabs & Notes",
-      description:
-        "Quick search palette across saved tabs, URLs, Markdown notes, collections, and spaces.",
+  const handleRevealCollection = useCallback(
+    (spaceId: string, collectionId: string) => {
+      handleSelectSpace(spaceId);
+      void expandCollection(collectionId).catch(() => undefined);
+      navigationSeqRef.current += 1;
+      setNavigationRequest({
+        id: navigationSeqRef.current,
+        kind: "reveal-collection",
+        spaceId,
+        collectionId,
+      });
     },
-    settings: {
-      title: "Settings",
-      description:
-        "Workspace preferences including theme, card density, tab opening mode, and stash options.",
+    [expandCollection, handleSelectSpace],
+  );
+
+  const handleOpenSearchNote = useCallback(
+    (spaceId: string, collectionId: string, note: SavedNoteItem) => {
+      handleSelectSpace(spaceId);
+      void expandCollection(collectionId).catch(() => undefined);
+      navigationSeqRef.current += 1;
+      setNavigationRequest({
+        id: navigationSeqRef.current,
+        kind: "open-note",
+        spaceId,
+        collectionId,
+        note,
+      });
     },
-    sync: {
-      title: "Sync & Backup",
-      description: "JSON workspace export/import and GitHub Gist synchronization.",
-    },
-  };
+    [expandCollection, handleSelectSpace],
+  );
+
+  const handleNavigationHandled = useCallback((requestId: number) => {
+    setNavigationRequest((current) => (current?.id === requestId ? null : current));
+  }, []);
 
   if (workspaceState.loading || settingsState.loading) {
     return <div className="h-screen w-screen bg-background" aria-busy="true" />;
@@ -165,36 +184,53 @@ export default function App() {
         settingsState={settingsState}
         liveTabsState={liveTabsState}
         activeSpace={activeSpace}
+        navigationRequest={navigationRequest}
+        onNavigationHandled={handleNavigationHandled}
         onSelectSpace={handleSelectSpace}
         onOpenSearch={() => setActivePanel("search")}
         onOpenSync={() => setActivePanel("sync")}
         onOpenSettings={() => setActivePanel("settings")}
       />
 
-      <Dialog
-        open={activePanel !== null}
+      <SearchDialog
+        open={activePanel === "search"}
         onOpenChange={(open) => {
           if (!open) {
-            setActivePanel(null);
+            setActivePanel((current) => (current === "search" ? null : current));
           }
         }}
-      >
-        <DialogContent className="max-w-sm">
-          {activePanel ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{panelMeta[activePanel].title}</DialogTitle>
-                <DialogDescription>{panelMeta[activePanel].description}</DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setActivePanel(null)}>
-                  Close
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+        workspace={workspaceState.workspace}
+        activeSpaceId={activeSpace.id}
+        openTabMode={settingsState.settings.openTabMode}
+        removeOnAltClick={settingsState.settings.removeOnAltClick}
+        onDeleteTab={workspaceState.deleteItem}
+        onSelectSpace={handleSelectSpace}
+        onRevealCollection={handleRevealCollection}
+        onOpenNote={handleOpenSearchNote}
+      />
+
+      <SettingsDialog
+        open={activePanel === "settings"}
+        onOpenChange={(open) => {
+          if (!open) {
+            setActivePanel((current) => (current === "settings" ? null : current));
+          }
+        }}
+        settings={settingsState.settings}
+        onUpdateSettings={settingsState.updateSettings}
+      />
+
+      <SyncDialog
+        open={activePanel === "sync"}
+        onOpenChange={(open) => {
+          if (!open) {
+            setActivePanel((current) => (current === "sync" ? null : current));
+          }
+        }}
+        syncSettings={settingsState.syncSettings}
+        onUpdateSyncSettings={settingsState.updateSyncSettings}
+        onImportWorkspace={workspaceState.importWorkspace}
+      />
     </>
   );
 }

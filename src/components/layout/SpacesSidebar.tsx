@@ -48,6 +48,7 @@ export interface SpacesSidebarProps {
   onUpdateSpaceIcon: (spaceId: string, icon: string) => Promise<void>;
   onDeleteSpace: (spaceId: string) => Promise<void>;
   onReorderSpaces: (activeSpaceId: string, overSpaceId: string) => Promise<void>;
+  syncIndicator?: "idle" | "pending" | "error";
   onOpenSync: () => void;
   onOpenSettings: () => void;
 }
@@ -261,6 +262,7 @@ export function SpacesSidebar({
   onUpdateSpaceIcon,
   onDeleteSpace,
   onReorderSpaces,
+  syncIndicator = "idle",
   onOpenSync,
   onOpenSettings,
 }: SpacesSidebarProps) {
@@ -482,13 +484,30 @@ export function SpacesSidebar({
             type="button"
             onClick={onOpenSync}
             aria-label="Sync"
-            title="Sync & Backup"
+            title={
+              syncIndicator === "error"
+                ? "Sync & Backup (sync error)"
+                : syncIndicator === "pending"
+                  ? "Sync & Backup (changes pending)"
+                  : "Sync & Backup"
+            }
             className={cn(
-              "flex cursor-pointer items-center rounded-lg text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring outline-none",
+              "relative flex cursor-pointer items-center rounded-lg text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring outline-none",
               collapsed ? "size-9 justify-center" : "h-9 w-full gap-2.5 px-2.5",
             )}
           >
-            <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
+            <span className="relative inline-flex shrink-0 items-center justify-center">
+              <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
+              {syncIndicator !== "idle" ? (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-background",
+                    syncIndicator === "error" ? "bg-destructive" : "bg-amber-500",
+                  )}
+                />
+              ) : null}
+            </span>
             {!collapsed ? <span className="truncate">Sync</span> : null}
           </button>
 

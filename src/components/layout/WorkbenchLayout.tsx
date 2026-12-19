@@ -37,11 +37,28 @@ import {
 } from "@/services/tab-groups";
 import type { Collection, CollectionItem, SavedNoteItem, Space } from "@/types/schema";
 
+export type WorkbenchNavigationRequest =
+  | {
+      id: number;
+      kind: "reveal-collection";
+      spaceId: string;
+      collectionId: string;
+    }
+  | {
+      id: number;
+      kind: "open-note";
+      spaceId: string;
+      collectionId: string;
+      note: SavedNoteItem;
+    };
+
 export interface WorkbenchLayoutProps {
   workspaceState: UseWorkspaceResult;
   settingsState: UseSettingsResult;
   liveTabsState: UseLiveTabsResult;
   activeSpace: Space;
+  navigationRequest: WorkbenchNavigationRequest | null;
+  onNavigationHandled: (requestId: number) => void;
   onSelectSpace: (spaceId: string) => void;
   onOpenSearch: () => void;
   onOpenSync: () => void;
@@ -86,21 +103,25 @@ export function WorkbenchLayout({
   settingsState,
   liveTabsState,
   activeSpace,
+  navigationRequest,
+  onNavigationHandled,
   onSelectSpace,
   onOpenSearch,
   onOpenSync,
   onOpenSettings,
 }: WorkbenchLayoutProps) {
   const { workspace } = workspaceState;
-  const { settings } = settingsState;
+  const { settings, syncSettings } = settingsState;
 
   const [activeDrag, setActiveDrag] = useState<ActiveDragPreview | null>(null);
   const [overCollectionId, setOverCollectionId] = useState<string | null>(null);
   const [altDuringDrag, setAltDuringDrag] = useState(false);
   const [autoEditCollectionId, setAutoEditCollectionId] = useState<string | null>(null);
+  const [highlightedCollectionId, setHighlightedCollectionId] = useState<string | null>(null);
   const [noteModal, setNoteModal] = useState<ActiveNoteModalState | null>(null);
 
   const altPressedRef = useRef(false);
+  const highlightTimerRef = useRef<number | null>(null);
 
   const sensors = useSensors(
     useSensor(SafePointerSensor, {
@@ -186,6 +207,55 @@ export function WorkbenchLayout({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onOpenSearch]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Fulfill cross-space Search Palette navigation once the target Space is active and rendered.
+  useEffect(() => {
+    if (!navigationRequest || navigationRequest.spaceId !== activeSpace.id) {
+      return undefined;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      const targetElement = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-collection-id]"),
+      ).find((element) => element.dataset.collectionId === navigationRequest.collectionId);
+      if (targetElement && typeof targetElement.scrollIntoView === "function") {
+        targetElement.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+
+      if (navigationRequest.kind === "reveal-collection") {
+        setHighlightedCollectionId(navigationRequest.collectionId);
+        if (highlightTimerRef.current !== null) {
+          window.clearTimeout(highlightTimerRef.current);
+        }
+        highlightTimerRef.current = window.setTimeout(() => {
+          setHighlightedCollectionId((current) =>
+            current === navigationRequest.collectionId ? null : current,
+          );
+          highlightTimerRef.current = null;
+        }, 1500);
+      } else {
+        setNoteModal({
+          kind: "edit",
+          spaceId: navigationRequest.spaceId,
+          collectionId: navigationRequest.collectionId,
+          note: navigationRequest.note,
+          initialMode: "preview",
+        });
+      }
+
+      onNavigationHandled(navigationRequest.id);
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [activeSpace.id, navigationRequest, onNavigationHandled]);
 
   const resolveHoveredCollectionId = useCallback(
     (overId: DragOverEvent["over"]): string | null => {
@@ -426,6 +496,9 @@ export function WorkbenchLayout({
         onUpdateSpaceIcon={workspaceState.updateSpaceIcon}
         onDeleteSpace={workspaceState.deleteSpace}
         onReorderSpaces={workspaceState.reorderSpaces}
+        syncIndicator={
+          syncSettings.lastSyncError ? "error" : syncSettings.pendingSync ? "pending" : "idle"
+        }
         onOpenSync={onOpenSync}
         onOpenSettings={onOpenSettings}
       />
@@ -469,7 +542,11 @@ export function WorkbenchLayout({
                 </Button>
               </div>
             ) : (
-              <div className="space-y-6 pb-10">
+              <div
+                className={
+                  settings.cardDensity === "compact" ? "space-y-4 pb-8" : "space-y-6 pb-10"
+                }
+              >
                 {pinnedCollections.map((collection) => (
                   <CollectionCard
                     key={collection.id}
@@ -478,6 +555,7 @@ export function WorkbenchLayout({
                     otherSpaces={otherSpaces}
                     collapsed={collapsedSet.has(collection.id)}
                     isDropTarget={overCollectionId === collection.id}
+                    isHighlighted={highlightedCollectionId === collection.id}
                     autoEdit={autoEditCollectionId === collection.id}
                     density={settings.cardDensity}
                     openTabMode={settings.openTabMode}
@@ -491,8 +569,8 @@ export function WorkbenchLayout({
                     onDeleteCollection={(collectionId) =>
                       workspaceState.deleteCollection(activeSpace.id, collectionId)
                     }
-                    onRemoveCollectionTabs={(collectionId) =>
-                      workspaceState.removeCollectionTabs(activeSpace.id, collectionId)
+                    onRemoveCollectionTabs={(collectionId, itemIds) =>
+                      workspaceState.removeCollectionTabs(activeSpace.id, collectionId, itemIds)
                     }
                     onMoveCollectionToSpace={(collectionId, toSpaceId) =>
                       workspaceState.moveCollectionToSpace(activeSpace.id, collectionId, toSpaceId)
@@ -520,6 +598,7 @@ export function WorkbenchLayout({
                       otherSpaces={otherSpaces}
                       collapsed={collapsedSet.has(collection.id)}
                       isDropTarget={overCollectionId === collection.id}
+                      isHighlighted={highlightedCollectionId === collection.id}
                       autoEdit={autoEditCollectionId === collection.id}
                       density={settings.cardDensity}
                       openTabMode={settings.openTabMode}
@@ -533,8 +612,8 @@ export function WorkbenchLayout({
                       onDeleteCollection={(collectionId) =>
                         workspaceState.deleteCollection(activeSpace.id, collectionId)
                       }
-                      onRemoveCollectionTabs={(collectionId) =>
-                        workspaceState.removeCollectionTabs(activeSpace.id, collectionId)
+                      onRemoveCollectionTabs={(collectionId, itemIds) =>
+                        workspaceState.removeCollectionTabs(activeSpace.id, collectionId, itemIds)
                       }
                       onMoveCollectionToSpace={(collectionId, toSpaceId) =>
                         workspaceState.moveCollectionToSpace(

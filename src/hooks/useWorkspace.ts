@@ -76,7 +76,11 @@ export interface UseWorkspaceResult {
     patch: UpdateCollectionPatch,
   ) => Promise<void>;
   deleteCollection: (spaceId: string, collectionId: string) => Promise<void>;
-  removeCollectionTabs: (spaceId: string, collectionId: string) => Promise<void>;
+  removeCollectionTabs: (
+    spaceId: string,
+    collectionId: string,
+    itemIds?: readonly string[],
+  ) => Promise<void>;
   reorderCollections: (
     spaceId: string,
     activeCollectionId: string,
@@ -196,6 +200,7 @@ export function useWorkspace(): UseWorkspaceResult {
   const syncSettingsRef = useRef<SyncSettings>({ ...DEFAULT_SYNC_SETTINGS });
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasTriggeredStartupSyncRef = useRef(false);
+  const lastObservedUpdatedAtRef = useRef<number>(0);
 
   const clearDebouncedAutoSync = useCallback(() => {
     if (debounceTimerRef.current !== null) {
@@ -223,13 +228,8 @@ export function useWorkspace(): UseWorkspaceResult {
     let receivedWorkspaceUpdate = false;
     let receivedSyncUpdate = false;
 
-    const unsubscribeWorkspace = subscribeWorkspace((nextWorkspace) => {
-      if (!cancelled) {
-        receivedWorkspaceUpdate = true;
-        setWorkspace(nextWorkspace);
-      }
-    });
-
+    // Subscribe to sync settings before workspace changes so atomic workspace+pendingSync writes
+    // (such as live-tab stashing) update syncSettingsRef before subscribeWorkspace runs.
     const unsubscribeSync = subscribeSyncSettings((nextSync) => {
       if (cancelled) {
         return;
@@ -245,12 +245,31 @@ export function useWorkspace(): UseWorkspaceResult {
       }
     });
 
+    const unsubscribeWorkspace = subscribeWorkspace((nextWorkspace) => {
+      if (cancelled) {
+        return;
+      }
+      const didAdvance = nextWorkspace.updatedAt > lastObservedUpdatedAtRef.current;
+      lastObservedUpdatedAtRef.current = nextWorkspace.updatedAt;
+      receivedWorkspaceUpdate = true;
+      setWorkspace(nextWorkspace);
+
+      if (
+        didAdvance &&
+        syncSettingsRef.current.pendingSync &&
+        isAutoSyncReady(syncSettingsRef.current)
+      ) {
+        scheduleDebouncedAutoSync();
+      }
+    });
+
     void Promise.all([getWorkspace(), getSyncSettings()])
       .then(([loadedWorkspace, loadedSync]) => {
         if (cancelled) {
           return;
         }
         if (!receivedWorkspaceUpdate) {
+          lastObservedUpdatedAtRef.current = loadedWorkspace.updatedAt;
           setWorkspace(loadedWorkspace);
         }
         const effectiveSync = receivedSyncUpdate ? syncSettingsRef.current : loadedSync;
@@ -276,7 +295,7 @@ export function useWorkspace(): UseWorkspaceResult {
       unsubscribeWorkspace();
       unsubscribeSync();
     };
-  }, [clearDebouncedAutoSync]);
+  }, [clearDebouncedAutoSync, scheduleDebouncedAutoSync]);
 
   const runMutation = useCallback(
     async (
@@ -289,6 +308,7 @@ export function useWorkspace(): UseWorkspaceResult {
         return next;
       });
 
+      lastObservedUpdatedAtRef.current = persisted.updatedAt;
       setWorkspace(persisted);
       if (didMutate) {
         scheduleDebouncedAutoSync();
@@ -557,22 +577,25 @@ export function useWorkspace(): UseWorkspaceResult {
   );
 
   /**
-   * Removes all `type: "tab"` items from a collection (used by Alt+Click open-and-remove).
-   * Preserves the collection and any saved Notes when notes remain; deletes the collection
-   * only if no non-tab items are left.
+   * Removes opened `type: "tab"` items from a collection (used by Alt+Click open-and-remove).
+   * When `itemIds` is provided, removes only those specific opened tab IDs so failed or
+   * concurrently added tabs are preserved. Deletes the collection only if no items remain.
    */
   const removeCollectionTabs = useCallback(
-    async (spaceId: string, collectionId: string): Promise<void> => {
+    async (spaceId: string, collectionId: string, itemIds?: readonly string[]): Promise<void> => {
       const now = Date.now();
+      const targetIdSet = itemIds ? new Set(itemIds) : null;
+      const shouldRemove = (item: CollectionItem) =>
+        item.type === "tab" && (targetIdSet === null || targetIdSet.has(item.id));
 
       await runMutation((current) => {
         const space = current.spaces.find((entry) => entry.id === spaceId);
         const target = space?.collections.find((col) => col.id === collectionId);
-        if (!target || !target.items.some((item) => item.type === "tab")) {
+        if (!target || !target.items.some(shouldRemove)) {
           return current;
         }
 
-        const remainingItems = target.items.filter((item) => item.type !== "tab");
+        const remainingItems = target.items.filter((item) => !shouldRemove(item));
 
         return {
           ...current,

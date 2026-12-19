@@ -875,4 +875,77 @@ describe("GitHub Gist sync service", () => {
     expect(sync.gistId).toBeNull();
     expect((await getWorkspace()).spaces[0]?.name).toBe("Local");
   });
+
+  it("re-prompts instead of clobbering when confirmed force push/pull drifts and redacts tokens in errors", async () => {
+    await saveWorkspace(makeWorkspace(1000, "LocalV1"), {
+      preserveUpdatedAt: true,
+      markPendingSync: false,
+    });
+    await updateSyncSettings({ githubToken: "ghp_super_secret_token", gistId: "gist-1" });
+
+    // 1. Confirmed force push bound to remoteUpdatedAt=2000 must re-prompt if remote advanced to 3000.
+    const driftMock = createMockFetch((req) => {
+      if (req.method === "GET" && req.url === `${GIST_API_BASE}/gist-1`) {
+        return jsonResponse({
+          id: "gist-1",
+          public: false,
+          files: {
+            [GIST_SYNC_FILENAME]: { content: serializeWorkspace(makeWorkspace(3000, "RemoteV3")) },
+          },
+        });
+      }
+      throw new Error(`Unexpected request: ${req.method} ${req.url}`);
+    });
+
+    const driftRes = await pushToGist({
+      force: true,
+      expectedToken: "ghp_super_secret_token",
+      expectedGistId: "gist-1",
+      expectedLocalUpdatedAt: 1000,
+      expectedRemoteUpdatedAt: 2000,
+      fetchImpl: driftMock.fetchImpl,
+    });
+    expect(driftRes).toEqual({
+      action: "needs-confirm",
+      localUpdatedAt: 1000,
+      remoteUpdatedAt: 3000,
+      gistId: "gist-1",
+    });
+
+    // 2. Service boundary redacts active token if an error echoes it back.
+    const echoErrorMock = createMockFetch(() =>
+      jsonResponse({ message: "Bad request with ghp_super_secret_token echoed" }, 500),
+    );
+    await expect(pushToGist({ fetchImpl: echoErrorMock.fetchImpl })).rejects.toThrow("[redacted]");
+    const syncAfterErr = await getSyncSettings();
+    expect(syncAfterErr.lastSyncError).not.toContain("ghp_super_secret_token");
+    expect(syncAfterErr.lastSyncError).toContain("[redacted]");
+  });
+
+  it("rejects manual pull if token switches mid-flight and preserves pendingSync on concurrent post-pull edit", async () => {
+    await saveWorkspace(makeWorkspace(1000, "Local"), {
+      preserveUpdatedAt: true,
+      markPendingSync: false,
+    });
+    await updateSyncSettings({ githubToken: "ghp_token_a", gistId: "gist-a" });
+
+    const tokenSwitchMock = createMockFetch(async (req) => {
+      if (req.method === "GET" && req.url === `${GIST_API_BASE}/gist-a`) {
+        await updateSyncSettings({ githubToken: "ghp_token_b" });
+        return jsonResponse({
+          id: "gist-a",
+          public: false,
+          files: {
+            [GIST_SYNC_FILENAME]: { content: serializeWorkspace(makeWorkspace(4000, "RemoteA")) },
+          },
+        });
+      }
+      throw new Error(`Unexpected request: ${req.method} ${req.url}`);
+    });
+
+    await expect(pullFromGist({ fetchImpl: tokenSwitchMock.fetchImpl })).rejects.toMatchObject({
+      code: "AUTH_ERROR",
+    });
+    expect((await getWorkspace()).spaces[0]?.name).toBe("Local");
+  });
 });

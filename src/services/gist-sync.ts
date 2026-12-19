@@ -51,6 +51,11 @@ export interface GistSyncOptions {
 
 export interface ManualGistSyncOptions extends GistSyncOptions {
   force?: boolean;
+  /** Optional confirmation snapshot bounds verified before executing a forced overwrite. */
+  expectedToken?: string;
+  expectedGistId?: string;
+  expectedLocalUpdatedAt?: number;
+  expectedRemoteUpdatedAt?: number;
 }
 
 export type AutoSyncResult =
@@ -341,6 +346,9 @@ async function extractWorkspaceFromGist(
   if (!isGitHubGistRecord(fullGistPayload)) {
     throw new GistSyncError("INVALID_PAYLOAD", "GitHub returned an invalid Gist payload.");
   }
+  if (!isSecretGist(fullGistPayload)) {
+    return null;
+  }
 
   const fullFile = fullGistPayload.files?.[GIST_SYNC_FILENAME];
   if (!fullFile || !isPlainRecord(fullFile)) {
@@ -629,16 +637,31 @@ async function markSynced(
   });
 }
 
-function normalizeError(error: unknown): GistSyncError {
-  if (error instanceof GistSyncError) {
-    return error;
+function redactToken(message: string, token?: string): string {
+  const trimmed = token?.trim();
+  if (!trimmed || !message.includes(trimmed)) {
+    return message;
   }
-  const message = error instanceof Error ? error.message : "Unexpected GitHub Gist sync error.";
-  return new GistSyncError("API_ERROR", message, { cause: error });
+  return message.replaceAll(trimmed, "[redacted]");
+}
+
+function normalizeError(error: unknown, token?: string): GistSyncError {
+  if (error instanceof GistSyncError) {
+    const safeMessage = redactToken(error.message, token);
+    if (safeMessage === error.message) {
+      return error;
+    }
+    return new GistSyncError(error.code, safeMessage, {
+      cause: error.cause,
+      status: error.status,
+    });
+  }
+  const rawMessage = error instanceof Error ? error.message : "Unexpected GitHub Gist sync error.";
+  return new GistSyncError("API_ERROR", redactToken(rawMessage, token), { cause: error });
 }
 
 async function persistSyncError(error: unknown, token?: string): Promise<GistSyncError> {
-  const syncError = normalizeError(error);
+  const syncError = normalizeError(error, token);
   await mutateSyncSettings((current) => {
     if (token !== undefined && current.githubToken.trim() !== token) {
       return current;
@@ -719,7 +742,7 @@ async function runAutoSync(options?: GistSyncOptions): Promise<AutoSyncResult> {
       );
 
       if (pullAttempt.applied) {
-        await markSynced(token, activeRemote.gistId, null);
+        await markSynced(token, activeRemote.gistId, activeRemote.workspace.updatedAt);
         return { action: "pulled", workspace: pullAttempt.workspace, gistId: activeRemote.gistId };
       }
 
@@ -776,9 +799,27 @@ async function runPushToGist(options?: ManualGistSyncOptions): Promise<PushToGis
     const { token, cachedGistId } = await requireToken();
     activeToken = token;
 
-    if (options?.force) {
+    if (options?.expectedToken !== undefined && options.expectedToken.trim() !== token) {
+      throw new GistSyncError(
+        "AUTH_ERROR",
+        "GitHub token changed before confirmation. Please retry push.",
+      );
+    }
+
+    const hasConfirmationBounds =
+      options?.expectedGistId !== undefined ||
+      options?.expectedLocalUpdatedAt !== undefined ||
+      options?.expectedRemoteUpdatedAt !== undefined;
+
+    if (options?.force && !hasConfirmationBounds) {
       const latestLocal = await getWorkspace();
+      if (!(await isTokenStillActive(token))) {
+        throw new GistSyncError("AUTH_ERROR", "GitHub token changed during push.");
+      }
       const pushed = await forcePushToSecretGist(token, cachedGistId, latestLocal, fetchFn);
+      if (!(await isTokenStillActive(token))) {
+        throw new GistSyncError("AUTH_ERROR", "GitHub token changed during push.");
+      }
       await markSynced(token, pushed.gistId, latestLocal.updatedAt);
       return { action: pushed.action, workspace: latestLocal, gistId: pushed.gistId };
     }
@@ -786,9 +827,38 @@ async function runPushToGist(options?: ManualGistSyncOptions): Promise<PushToGis
     let remote = await discoverRemoteGist(token, cachedGistId, fetchFn);
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (!(await isTokenStillActive(token))) {
+        throw new GistSyncError("AUTH_ERROR", "GitHub token changed during push.");
+      }
+
       const latestLocal = await getWorkspace();
 
-      if (remote && remote.workspace.updatedAt > latestLocal.updatedAt) {
+      if (options?.force && hasConfirmationBounds) {
+        // Re-verify the confirmed target Gist and timestamps before executing a forced overwrite.
+        const remoteMatches =
+          remote !== null &&
+          (options.expectedGistId === undefined || remote.gistId === options.expectedGistId) &&
+          (options.expectedRemoteUpdatedAt === undefined ||
+            remote.workspace.updatedAt === options.expectedRemoteUpdatedAt);
+        const localMatches =
+          options.expectedLocalUpdatedAt === undefined ||
+          latestLocal.updatedAt === options.expectedLocalUpdatedAt;
+
+        if (remote && (!remoteMatches || !localMatches)) {
+          const activeRemote = remote;
+          await mutateSyncSettings((current) =>
+            current.githubToken.trim() === token
+              ? { ...current, gistId: activeRemote.gistId, lastSyncError: null }
+              : current,
+          );
+          return {
+            action: "needs-confirm",
+            localUpdatedAt: latestLocal.updatedAt,
+            remoteUpdatedAt: activeRemote.workspace.updatedAt,
+            gistId: activeRemote.gistId,
+          };
+        }
+      } else if (remote && remote.workspace.updatedAt > latestLocal.updatedAt) {
         const activeRemote = remote;
         await mutateSyncSettings((current) =>
           current.githubToken.trim() === token
@@ -804,6 +874,12 @@ async function runPushToGist(options?: ManualGistSyncOptions): Promise<PushToGis
       }
 
       if (!remote) {
+        if (options?.expectedGistId !== undefined) {
+          throw new GistSyncError(
+            "NOT_FOUND",
+            "Confirmed GitHub sync Gist no longer exists. Please retry push.",
+          );
+        }
         const createdId = await createSecretSyncGist(token, latestLocal, fetchFn);
         await markSynced(token, createdId, latestLocal.updatedAt);
         return { action: "created", workspace: latestLocal, gistId: createdId };
@@ -837,19 +913,62 @@ async function runPullFromGist(options?: ManualGistSyncOptions): Promise<PullFro
     const { token, cachedGistId } = await requireToken();
     activeToken = token;
 
+    if (options?.expectedToken !== undefined && options.expectedToken.trim() !== token) {
+      throw new GistSyncError(
+        "AUTH_ERROR",
+        "GitHub token changed before confirmation. Please retry pull.",
+      );
+    }
+
     const remote = await discoverRemoteGist(token, cachedGistId, fetchFn);
     if (!remote) {
       throw new GistSyncError("NOT_FOUND", "No Open TabTab sync Gist was found on GitHub.");
     }
 
+    if (!(await isTokenStillActive(token))) {
+      throw new GistSyncError("AUTH_ERROR", "GitHub token changed during pull.");
+    }
+
+    const hasConfirmationBounds =
+      options?.expectedGistId !== undefined ||
+      options?.expectedLocalUpdatedAt !== undefined ||
+      options?.expectedRemoteUpdatedAt !== undefined;
+
+    if (options?.force && hasConfirmationBounds) {
+      const gistMatches =
+        options.expectedGistId === undefined || remote.gistId === options.expectedGistId;
+      const remoteMatches =
+        options.expectedRemoteUpdatedAt === undefined ||
+        remote.workspace.updatedAt === options.expectedRemoteUpdatedAt;
+      if (!gistMatches || !remoteMatches) {
+        const currentLocal = await getWorkspace();
+        await mutateSyncSettings((current) =>
+          current.githubToken.trim() === token
+            ? { ...current, gistId: remote.gistId, lastSyncError: null }
+            : current,
+        );
+        return {
+          action: "needs-confirm",
+          localUpdatedAt: currentLocal.updatedAt,
+          remoteUpdatedAt: remote.workspace.updatedAt,
+          gistId: remote.gistId,
+        };
+      }
+    }
+
     // Compare against current storage and apply atomically inside the workspace lock.
-    const pullAttempt = await applyRemotePullAtomically(
-      remote.workspace,
-      (current) =>
-        Boolean(options?.force) ||
-        current.updatedAt === 0 ||
-        current.updatedAt <= remote.workspace.updatedAt,
-    );
+    const pullAttempt = await applyRemotePullAtomically(remote.workspace, (current) => {
+      if (options?.force) {
+        if (
+          options.expectedLocalUpdatedAt !== undefined &&
+          current.updatedAt !== options.expectedLocalUpdatedAt
+        ) {
+          return false;
+        }
+        return true;
+      }
+      return current.updatedAt === 0 || current.updatedAt <= remote.workspace.updatedAt;
+    });
 
     if (!pullAttempt.applied) {
       await mutateSyncSettings((current) =>
@@ -865,7 +984,7 @@ async function runPullFromGist(options?: ManualGistSyncOptions): Promise<PullFro
       };
     }
 
-    await markSynced(token, remote.gistId, null);
+    await markSynced(token, remote.gistId, remote.workspace.updatedAt);
     return { action: "pulled", workspace: pullAttempt.workspace, gistId: remote.gistId };
   } catch (error) {
     throw await persistSyncError(error, activeToken);

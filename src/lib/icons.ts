@@ -81,7 +81,7 @@ export const SPACE_ICON_MAP: Readonly<Record<string, LucideIcon>> = Object.fromE
  * back to `Compass` for unknown or custom identifiers from imported backups.
  */
 export function getSpaceIcon(iconId: string): LucideIcon {
-  return SPACE_ICON_MAP[iconId] ?? Compass;
+  return Object.hasOwn(SPACE_ICON_MAP, iconId) ? (SPACE_ICON_MAP[iconId] ?? Compass) : Compass;
 }
 
 /**

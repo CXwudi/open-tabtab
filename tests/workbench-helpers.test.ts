@@ -367,11 +367,14 @@ describe("isSafeMarkdownHref", () => {
 });
 
 describe("space icon registry", () => {
-  it("defines unique icon IDs and falls back safely for unknown IDs", () => {
+  it("defines unique icon IDs and falls back safely for unknown or prototype property IDs", () => {
     const ids = SPACE_ICONS.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.length).toBeGreaterThanOrEqual(24);
     expect(getSpaceIcon("code")).toBeDefined();
     expect(getSpaceIcon("nonexistent-icon-id")).toBe(getSpaceIcon("compass"));
+    expect(getSpaceIcon("__proto__")).toBe(getSpaceIcon("compass"));
+    expect(getSpaceIcon("constructor")).toBe(getSpaceIcon("compass"));
+    expect(getSpaceIcon("toString")).toBe(getSpaceIcon("compass"));
   });
 });

@@ -266,6 +266,10 @@ describe("Open TabTab v1 schema validation", () => {
     expect(openTabTabExportV1Schema.safeParse({ ...workspace, updatedAt: 1.5 }).success).toBe(
       false,
     );
+    expect(
+      openTabTabExportV1Schema.safeParse({ ...workspace, updatedAt: Number.MAX_SAFE_INTEGER })
+        .success,
+    ).toBe(false);
   });
 
   it("applies defaults for UserSettings and SyncSettings and rejects invalid values", () => {

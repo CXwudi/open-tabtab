@@ -215,9 +215,10 @@ export async function handleSyncStorageChange(
     oldSync !== null && oldSync.githubToken.trim() !== newSync.githubToken.trim();
   const errorCleared =
     oldSync !== null && oldSync.lastSyncError !== null && newSync.lastSyncError === null;
+  const workspaceChanged = Boolean(changes[STORAGE_KEYS.WORKSPACE]);
 
   // Avoid overriding retry backoff or re-arming non-retryable failures when only error metadata changes.
-  if (!wasAlreadyEligible || tokenChanged || errorCleared) {
+  if (!wasAlreadyEligible || tokenChanged || errorCleared || workspaceChanged) {
     await resetPendingSyncRetryCount();
     await reconcilePendingSyncAlarm();
   }

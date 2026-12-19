@@ -778,7 +778,11 @@ describe("Live tab & Chrome Tab Group service", () => {
       };
 
       const result = await openCollectionTabs(collection, { openAsGroup: true });
-      expect(result).toEqual({ createdTabIds: [901, 902], groupId: 555 });
+      expect(result).toEqual({
+        createdTabIds: [901, 902],
+        openedItemIds: ["tab-1", "tab-2"],
+        groupId: 555,
+      });
       expect(createSpy).toHaveBeenNthCalledWith(1, { url: "https://react.dev", active: false });
       expect(createSpy).toHaveBeenNthCalledWith(2, { url: "https://vite.dev", active: false });
       expect(groupSpy).toHaveBeenCalledWith({ tabIds: [901, 902] });
@@ -824,6 +828,7 @@ describe("Live tab & Chrome Tab Group service", () => {
       };
       expect(await openCollectionTabs(noteOnly, { openAsGroup: true })).toEqual({
         createdTabIds: [],
+        openedItemIds: [],
         groupId: null,
       });
       expect(createSpy).not.toHaveBeenCalled();
@@ -841,7 +846,11 @@ describe("Live tab & Chrome Tab Group service", () => {
         ],
       };
       const ungroupedResult = await openCollectionTabs(tabCollection, { openAsGroup: false });
-      expect(ungroupedResult).toEqual({ createdTabIds: [1001, 1002], groupId: null });
+      expect(ungroupedResult).toEqual({
+        createdTabIds: [1001, 1002],
+        openedItemIds: ["t1", "t2"],
+        groupId: null,
+      });
       expect(groupSpy).not.toHaveBeenCalled();
       expect(tabUpdateSpy).toHaveBeenCalledWith(1001, { active: true });
 
@@ -851,14 +860,22 @@ describe("Live tab & Chrome Tab Group service", () => {
         openAsGroup: true,
         openInBackground: true,
       });
-      expect(bgResult).toEqual({ createdTabIds: [1003, 1004], groupId: 777 });
+      expect(bgResult).toEqual({
+        createdTabIds: [1003, 1004],
+        openedItemIds: ["t1", "t2"],
+        groupId: 777,
+      });
       expect(groupUpdateSpy).toHaveBeenCalledWith(777, { title: "Plain" });
       expect(tabUpdateSpy).not.toHaveBeenCalled();
 
       // 4. Grouping error degrades gracefully and still activates first tab.
       groupSpy.mockRejectedValueOnce(new Error("Tab grouping unavailable"));
       const fallbackResult = await openCollectionTabs(tabCollection, { openAsGroup: true });
-      expect(fallbackResult).toEqual({ createdTabIds: [1005, 1006], groupId: null });
+      expect(fallbackResult).toEqual({
+        createdTabIds: [1005, 1006],
+        openedItemIds: ["t1", "t2"],
+        groupId: null,
+      });
       expect(tabUpdateSpy).toHaveBeenCalledWith(1005, { active: true });
 
       // 5. Partial tabs.create failure still opens remaining tabs and groups created tabs.
@@ -881,7 +898,11 @@ describe("Live tab & Chrome Tab Group service", () => {
       });
 
       const partialResult = await openCollectionTabs(threeTabCollection, { openAsGroup: true });
-      expect(partialResult).toEqual({ createdTabIds: [1007, 1008], groupId: 777 });
+      expect(partialResult).toEqual({
+        createdTabIds: [1007, 1008],
+        openedItemIds: ["t1", "t3"],
+        groupId: 777,
+      });
       expect(groupSpy).toHaveBeenLastCalledWith({ tabIds: [1007, 1008] });
     });
   });

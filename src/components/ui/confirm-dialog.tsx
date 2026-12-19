@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,7 +22,7 @@ export interface ConfirmDialogProps {
 
 /**
  * Keyboard-friendly confirmation modal (`Enter` confirms via form submit,
- * `Escape` cancels via Base UI Dialog).
+ * `Escape` cancels via Base UI Dialog). Guards against duplicate async submissions.
  */
 export function ConfirmDialog({
   open,
@@ -34,6 +34,8 @@ export function ConfirmDialog({
   destructive = true,
   onConfirm,
 }: ConfirmDialogProps) {
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -47,13 +49,28 @@ export function ConfirmDialog({
   }, [open]);
 
   const handleConfirm = () => {
+    if (submittingRef.current) {
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+
     void Promise.resolve(onConfirm()).finally(() => {
+      submittingRef.current = false;
+      setSubmitting(false);
       onOpenChange(false);
     });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!submittingRef.current) {
+          onOpenChange(nextOpen);
+        }
+      }}
+    >
       <DialogContent className="max-w-sm">
         <form
           onSubmit={(event) => {
@@ -67,12 +84,18 @@ export function ConfirmDialog({
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => onOpenChange(false)}
+            >
               {cancelLabel}
             </Button>
             <Button
               ref={confirmButtonRef}
               type="submit"
+              disabled={submitting}
               variant={destructive ? "destructive" : "default"}
             >
               {confirmLabel}

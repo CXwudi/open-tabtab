@@ -80,7 +80,10 @@ export function isAllowedTabUrl(rawUrl: string): boolean {
   return true;
 }
 
-const timestampSchema = z.number().int().nonnegative();
+/** Maximum valid JavaScript `Date` epoch millisecond value (`±8.64e15`). */
+export const MAX_VALID_TIMESTAMP_MS = 8_640_000_000_000_000;
+
+const timestampSchema = z.number().int().nonnegative().max(MAX_VALID_TIMESTAMP_MS);
 
 export const savedTabItemSchema = z.object({
   id: z.string().min(1),

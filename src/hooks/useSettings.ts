@@ -22,6 +22,7 @@ export interface UseSettingsResult {
   updateSettings: (patch: Partial<UserSettings>) => Promise<UserSettings>;
   updateSyncSettings: (patch: Partial<SyncSettings>) => Promise<SyncSettings>;
   toggleCollectionCollapsed: (collectionId: string) => Promise<UserSettings>;
+  expandCollection: (collectionId: string) => Promise<UserSettings>;
 }
 
 /**
@@ -109,6 +110,20 @@ export function useSettings(): UseSettingsResult {
     return next;
   }, []);
 
+  const expandCollection = useCallback(async (collectionId: string) => {
+    const next = await mutateSettings((current) => {
+      if (!current.collapsedCollectionIds.includes(collectionId)) {
+        return current;
+      }
+      return {
+        ...current,
+        collapsedCollectionIds: current.collapsedCollectionIds.filter((id) => id !== collectionId),
+      };
+    });
+    setSettings(next);
+    return next;
+  }, []);
+
   return {
     settings,
     syncSettings,
@@ -116,5 +131,6 @@ export function useSettings(): UseSettingsResult {
     updateSettings,
     updateSyncSettings,
     toggleCollectionCollapsed,
+    expandCollection,
   };
 }

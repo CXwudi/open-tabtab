@@ -43,6 +43,7 @@ export interface CollectionCardProps {
   otherSpaces: readonly Space[];
   collapsed: boolean;
   isDropTarget: boolean;
+  isHighlighted?: boolean;
   autoEdit?: boolean;
   density: CardDensity;
   openTabMode: OpenTabMode;
@@ -52,7 +53,7 @@ export interface CollectionCardProps {
   onToggleCollapsed: (collectionId: string) => void;
   onUpdateCollection: (collectionId: string, patch: UpdateCollectionPatch) => Promise<void>;
   onDeleteCollection: (collectionId: string) => Promise<void>;
-  onRemoveCollectionTabs: (collectionId: string) => Promise<void>;
+  onRemoveCollectionTabs: (collectionId: string, itemIds: readonly string[]) => Promise<void>;
   onMoveCollectionToSpace: (collectionId: string, toSpaceId: string) => Promise<void>;
   onAddNote: (collectionId: string) => void;
   onOpenNote: (collectionId: string, note: SavedNoteItem, mode: NoteModalMode) => void;
@@ -75,6 +76,7 @@ export function CollectionCard({
   otherSpaces,
   collapsed,
   isDropTarget,
+  isHighlighted = false,
   autoEdit = false,
   density,
   openTabMode,
@@ -190,8 +192,8 @@ export function CollectionCard({
       openInBackground: isBackground,
     })
       .then((result) => {
-        if (isAlt && removeOnAltClick && result.createdTabIds.length > 0) {
-          return onRemoveCollectionTabs(collection.id);
+        if (isAlt && removeOnAltClick && result.openedItemIds.length > 0) {
+          return onRemoveCollectionTabs(collection.id, result.openedItemIds);
         }
         return undefined;
       })
@@ -206,21 +208,28 @@ export function CollectionCard({
   };
 
   const colorStyle = collection.color ? CHROME_GROUP_COLOR_STYLES[collection.color] : null;
+  const compact = density === "compact";
 
   return (
     <>
       <section
         ref={setNodeRef}
         style={style}
+        data-collection-id={collection.id}
         aria-label={collection.name}
         className={cn(
-          "group/col rounded-xl transition-colors",
+          "group/col rounded-xl transition-all",
           isDragging && "opacity-40",
           isDropTarget &&
             "bg-primary/[0.035] ring-2 ring-primary/35 ring-offset-4 ring-offset-background",
+          isHighlighted &&
+            !isDropTarget &&
+            "bg-primary/[0.04] ring-2 ring-ring/70 ring-offset-4 ring-offset-background",
         )}
       >
-        <div className="mb-2.5 flex min-h-8 items-center gap-1.5">
+        <div
+          className={cn("flex items-center gap-1.5", compact ? "mb-1.5 min-h-7" : "mb-2.5 min-h-8")}
+        >
           {collection.pinned ? (
             <span
               className="inline-flex size-6 shrink-0 items-center justify-center text-blue-500 dark:text-blue-400"
@@ -430,7 +439,7 @@ export function CollectionCard({
         {!collapsed ? (
           <SortableContext items={itemDndIds} strategy={rectSortingStrategy}>
             {collection.items.length > 0 ? (
-              <div className="grid-collections">
+              <div className={compact ? "grid-collections-compact" : "grid-collections"}>
                 {collection.items.map((item) =>
                   item.type === "tab" ? (
                     <TabCard
