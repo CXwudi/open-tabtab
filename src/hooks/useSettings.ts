@@ -24,6 +24,10 @@ export interface UseSettingsResult {
   toggleCollectionCollapsed: (collectionId: string) => Promise<UserSettings>;
 }
 
+/**
+ * React hook managing local `UserSettings` and `SyncSettings` in `chrome.storage.local`.
+ * Subscribes to cross-tab storage changes and guards initial loads against overwriting newer events.
+ */
 export function useSettings(): UseSettingsResult {
   const [settings, setSettings] = useState<UserSettings>(() => ({
     ...DEFAULT_USER_SETTINGS,

@@ -83,11 +83,14 @@ describe("Core utilities", () => {
       "```ts",
       "const count = 42;",
       "```",
+      "| Tool | Status |",
+      "| :--- | ---: |",
+      "| Sync | Ready |",
       "<p>Paragraph <b>bold</b></p>",
     ].join("\n");
 
     expect(stripMarkdown(markdown)).toBe(
-      "Project Roadmap Check Open TabTab and Rust and icon. Important and italic with both and inline_code and old Ship sync Polish dark mode Keep snake_case_name and plain_snake_case intact const count = 42; Paragraph bold",
+      "Project Roadmap Check Open TabTab and Rust and icon. Important and italic with both and inline_code and old Ship sync Polish dark mode Keep snake_case_name and plain_snake_case intact const count = 42; Tool Status Sync Ready Paragraph bold",
     );
     expect(stripMarkdown("")).toBe("");
 

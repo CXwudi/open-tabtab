@@ -38,6 +38,13 @@ function withLocalKeyQueue<T>(key: string, task: () => Promise<T>): Promise<T> {
   return resultPromise;
 }
 
+/**
+ * Serializes read-modify-write operations for a storage key across all extension pages
+ * and the MV3 background service worker via Web Locks (`navigator.locks`), falling back
+ * to an in-process queue in non-browser environments.
+ *
+ * Lock ordering invariant: callers holding `WORKSPACE` may acquire `SYNC`, never the reverse.
+ */
 function withKeyLock<T>(key: string, task: () => Promise<T>): Promise<T> {
   const lockManager = globalThis.navigator?.locks;
   if (typeof lockManager?.request === "function") {
@@ -152,6 +159,10 @@ export async function getWorkspaceUpdatedAt(): Promise<number> {
   return readCurrentWorkspaceUpdatedAtUnlocked();
 }
 
+/**
+ * Reads the persisted workspace from `chrome.storage.local`, lazily initializing
+ * an untouched starter workspace (`updatedAt: 0`) on first run without marking `pendingSync`.
+ */
 export async function getWorkspace(): Promise<OpenTabTabExportV1> {
   const raw = await readRawStorageValue(STORAGE_KEYS.WORKSPACE);
   if (raw === undefined) {
@@ -166,6 +177,10 @@ export async function getWorkspace(): Promise<OpenTabTabExportV1> {
   return sanitizeWorkspaceFavicons(parsed.data);
 }
 
+/**
+ * Validates, sanitizes favicons, bumps `updatedAt` monotonically (unless `preserveUpdatedAt`),
+ * and atomically writes the workspace together with `pendingSync: true` when auto-sync is enabled.
+ */
 export async function saveWorkspace(
   workspace: OpenTabTabExportV1,
   options?: SaveWorkspaceOptions,
@@ -173,6 +188,10 @@ export async function saveWorkspace(
   return withKeyLock(STORAGE_KEYS.WORKSPACE, () => persistWorkspaceUnlocked(workspace, options));
 }
 
+/**
+ * Serialized atomic read-modify-write for workspace updates.
+ * Returning the input `current` reference unchanged skips persistence and timestamp bumps.
+ */
 export async function mutateWorkspace(
   updater: (current: OpenTabTabExportV1) => OpenTabTabExportV1,
   options?: SaveWorkspaceOptions,
@@ -248,6 +267,11 @@ export async function saveSyncSettings(sync: SyncSettings): Promise<SyncSettings
   });
 }
 
+/**
+ * Merges a partial patch into `SyncSettings`.
+ * Changing `githubToken` automatically resets cached account-scoped metadata
+ * (`gistId`, `lastSyncedAt`, `lastSyncError`) unless explicitly provided in `patch`.
+ */
 export async function updateSyncSettings(patch: Partial<SyncSettings>): Promise<SyncSettings> {
   return withKeyLock(STORAGE_KEYS.SYNC, async () => {
     const current = parseSyncSettings(await readRawStorageValue(STORAGE_KEYS.SYNC));
@@ -281,6 +305,7 @@ export async function mutateSyncSettings(
   });
 }
 
+/** Subscribes to validated local-area workspace changes; returns an unsubscribe cleanup function. */
 export function subscribeWorkspace(listener: (workspace: OpenTabTabExportV1) => void): () => void {
   const handleChange: StorageChangeListener = (changes, areaName) => {
     if (areaName !== "local") {

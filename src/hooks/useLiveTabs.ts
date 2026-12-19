@@ -79,6 +79,11 @@ export function subscribeLiveTabEvents(onEvent: () => void): () => void {
   };
 }
 
+/**
+ * React hook tracking live tabs and native Chrome Tab Groups in the current browser window.
+ * Coalesces bursty `chrome.tabs` / `chrome.tabGroups` events (40ms debounce), guards out-of-order
+ * async refreshes with a monotonic request ID, and cleans up all listeners and timers on unmount.
+ */
 export function useLiveTabs(options?: UseLiveTabsOptions): UseLiveTabsResult {
   const showPinnedTabs = options?.showPinnedTabs ?? true;
 

@@ -113,6 +113,10 @@ function withLocalSyncLock<T>(task: () => Promise<T>): Promise<T> {
   return resultPromise;
 }
 
+/**
+ * Acquires an origin-wide Web Lock (`open-tabtab:gist-sync`) so concurrent dashboard tabs
+ * and the background service worker never race on Gist discovery, creation, or PATCH updates.
+ */
 function withSyncLock<T>(task: () => Promise<T>): Promise<T> {
   const lockManager = globalThis.navigator?.locks;
   if (typeof lockManager?.request === "function") {
@@ -398,6 +402,12 @@ async function updateCachedGistIdForToken(token: string, gistId: string | null):
   });
 }
 
+/**
+ * Self-healing Gist lookup: checks cached `gistId` first (verifying `public === false`),
+ * clearing and scanning up to 5 pages of 100 secret Gists if deleted (`404`), made public,
+ * or missing `open-tabtab-sync.json`. Truncated files are downloaded via `raw_url` without
+ * sending `Authorization` headers to avoid CORS failures on `gist.githubusercontent.com`.
+ */
 async function discoverRemoteGist(
   token: string,
   cachedGistId: string | null,
@@ -862,6 +872,11 @@ async function runPullFromGist(options?: ManualGistSyncOptions): Promise<PullFro
   }
 }
 
+/**
+ * Runs single-flight, last-write-wins sync against the user's secret GitHub Gist.
+ * Refuses to auto-push an untouched (`updatedAt === 0`) or empty workspace, applies remote
+ * pulls atomically inside the workspace lock, and preserves `pendingSync` if local edits land mid-push.
+ */
 export function autoSyncWithGist(options?: GistSyncOptions): Promise<AutoSyncResult> {
   if (inFlightAutoSync) {
     return inFlightAutoSync;
@@ -881,10 +896,19 @@ export function autoSyncWithGist(options?: GistSyncOptions): Promise<AutoSyncRes
   return promise;
 }
 
+/**
+ * Manually pushes the local workspace to a secret Gist.
+ * Unless `force: true`, returns `{ action: "needs-confirm" }` when the remote Gist has a newer `updatedAt`.
+ */
 export function pushToGist(options?: ManualGistSyncOptions): Promise<PushToGistResult> {
   return withSyncLock(() => runPushToGist(options));
 }
 
+/**
+ * Manually pulls the remote secret Gist into local storage.
+ * Unless `force: true`, atomically checks current local state and returns `{ action: "needs-confirm" }`
+ * when local edits are newer than the remote Gist.
+ */
 export function pullFromGist(options?: ManualGistSyncOptions): Promise<PullFromGistResult> {
   return withSyncLock(() => runPullFromGist(options));
 }

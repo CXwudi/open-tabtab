@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createId, hasAsciiControlChar, sanitizeFavIconUrl } from "@/lib/utils";
 
+/** Keys persisted in `chrome.storage.local`. Only `WORKSPACE` is synced remotely. */
 export const STORAGE_KEYS = {
   WORKSPACE: "open_tabtab:workspace",
   SETTINGS: "open_tabtab:settings",
@@ -39,6 +40,10 @@ const ALLOWED_TAB_PROTOCOLS = new Set([
   "ftp:",
 ]);
 
+/**
+ * Validates that a tab URL uses an allowed browser protocol and contains no control characters.
+ * Rejects executable schemes (`javascript:`, `vbscript:`, `data:`) and nested `view-source:` bypasses.
+ */
 export function isAllowedTabUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed || hasAsciiControlChar(trimmed)) {
@@ -128,6 +133,14 @@ export const spaceSchema = z.object({
 });
 export type Space = z.infer<typeof spaceSchema>;
 
+/**
+ * Canonical v1 workspace payload shared by `chrome.storage.local`, manual JSON backups,
+ * and GitHub Gist sync (`open-tabtab-sync.json`). Spaces, collections, and items are stored
+ * in natural visual order (top-to-bottom, left-to-right).
+ *
+ * Invariant: `updatedAt` stays `0` on untouched installs and advances monotonically on user edits
+ * so auto-sync never overwrites an existing remote Gist from a fresh browser profile.
+ */
 export const openTabTabExportV1Schema = z.object({
   app: z.literal("open-tabtab"),
   schemaVersion: z.literal(1),
@@ -198,6 +211,10 @@ export const DEFAULT_SYNC_SETTINGS: SyncSettings = {
   lastSyncError: null,
 };
 
+/**
+ * Builds the untouched starter workspace (`updatedAt: 0`) for a brand-new install.
+ * Keeping `updatedAt: 0` signals Gist auto-sync to pull remote data rather than push an empty space.
+ */
 export function createDefaultWorkspace(): OpenTabTabExportV1 {
   return {
     app: "open-tabtab",
@@ -236,6 +253,7 @@ export function sanitizeTabItemFavicon(item: SavedTabItem): SavedTabItem {
   };
 }
 
+/** Returns a copy of `workspace` with unsafe or >2 KB `data:` favicons stripped from all tab items. */
 export function sanitizeWorkspaceFavicons(workspace: OpenTabTabExportV1): OpenTabTabExportV1 {
   return {
     ...workspace,
@@ -251,6 +269,11 @@ export function sanitizeWorkspaceFavicons(workspace: OpenTabTabExportV1): OpenTa
   };
 }
 
+/**
+ * Ensures every Space, Collection, and CollectionItem ID in `workspace` is globally unique.
+ * Preserves the first occurrence of each ID and regenerates only subsequent collisions
+ * (protecting React keys, drag-and-drop IDs, and item deletions on imported/pulled backups).
+ */
 export function ensureUniqueWorkspaceIds(workspace: OpenTabTabExportV1): OpenTabTabExportV1 {
   const seenIds = new Set<string>();
   const allocate = (candidate: string): string => {

@@ -76,6 +76,7 @@ export interface UseWorkspaceResult {
     patch: UpdateCollectionPatch,
   ) => Promise<void>;
   deleteCollection: (spaceId: string, collectionId: string) => Promise<void>;
+  removeCollectionTabs: (spaceId: string, collectionId: string) => Promise<void>;
   reorderCollections: (
     spaceId: string,
     activeCollectionId: string,
@@ -183,6 +184,11 @@ function buildSavedTabItem(input: AddTabInput, createdAt: number): SavedTabItem 
   return favIconUrl ? { ...base, favIconUrl } : base;
 }
 
+/**
+ * React hook for the ordered Open TabTab workspace (`spaces`, `collections`, tabs, and notes).
+ * Handles serialized mutations, cross-tab reactivity, startup/activation Gist auto-sync,
+ * and 5-second debounced auto-sync after local edits with timer cleanup on unmount.
+ */
 export function useWorkspace(): UseWorkspaceResult {
   const [workspace, setWorkspace] = useState<OpenTabTabExportV1>(() => createDefaultWorkspace());
   const [loading, setLoading] = useState(true);
@@ -544,6 +550,57 @@ export function useWorkspace(): UseWorkspaceResult {
                 }
               : entry,
           ),
+        };
+      });
+    },
+    [runMutation],
+  );
+
+  /**
+   * Removes all `type: "tab"` items from a collection (used by Alt+Click open-and-remove).
+   * Preserves the collection and any saved Notes when notes remain; deletes the collection
+   * only if no non-tab items are left.
+   */
+  const removeCollectionTabs = useCallback(
+    async (spaceId: string, collectionId: string): Promise<void> => {
+      const now = Date.now();
+
+      await runMutation((current) => {
+        const space = current.spaces.find((entry) => entry.id === spaceId);
+        const target = space?.collections.find((col) => col.id === collectionId);
+        if (!target || !target.items.some((item) => item.type === "tab")) {
+          return current;
+        }
+
+        const remainingItems = target.items.filter((item) => item.type !== "tab");
+
+        return {
+          ...current,
+          spaces: current.spaces.map((entry) => {
+            if (entry.id !== spaceId) {
+              return entry;
+            }
+            if (remainingItems.length === 0) {
+              return {
+                ...entry,
+                updatedAt: now,
+                collections: entry.collections.filter((col) => col.id !== collectionId),
+              };
+            }
+            return {
+              ...entry,
+              updatedAt: now,
+              collections: entry.collections.map((col) =>
+                col.id === collectionId
+                  ? {
+                      ...col,
+                      updatedAt: now,
+                      items: remainingItems,
+                    }
+                  : col,
+              ),
+            };
+          }),
         };
       });
     },
@@ -1128,6 +1185,7 @@ export function useWorkspace(): UseWorkspaceResult {
     addCollection,
     updateCollection,
     deleteCollection,
+    removeCollectionTabs,
     reorderCollections,
     moveCollectionToSpace,
     addTab,

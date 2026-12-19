@@ -99,8 +99,10 @@ export function stripMarkdown(markdown: string): string {
     )
     .replace(/<\/?[a-zA-Z][^>]*>/g, "");
 
-  // Strip block-level Markdown syntax (horizontal rules, headings, blockquotes, lists, tasks).
+  // Strip block-level Markdown syntax (tables, horizontal rules, headings, blockquotes, lists, tasks).
   text = text
+    .replace(/^[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/gm, "")
+    .replace(/\|/g, " ")
     .replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm, "")
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
     .replace(/[ \t]+#+[ \t]*$/gm, "")

@@ -130,6 +130,10 @@ export async function openNewDashboardTab(windowId?: number): Promise<Browser.ta
   });
 }
 
+/**
+ * Focuses an existing Open TabTab tab in the target window (matching both the extension's
+ * `/newtab.html` URL and native `chrome/edge/brave://newtab/` override tabs) or opens a new one.
+ */
 export async function focusOrOpenDashboard(windowId?: number): Promise<Browser.tabs.Tab> {
   const queryInfo: Browser.tabs.QueryInfo =
     typeof windowId === "number" ? { windowId } : { lastFocusedWindow: true };
@@ -219,6 +223,12 @@ export async function handleSyncStorageChange(
   }
 }
 
+/**
+ * Handles the MV3 pending-sync fallback alarm (`open-tabtab:pending-sync`).
+ * Arms a bounded 5-minute safety retry alarm *before* network I/O so service worker termination
+ * mid-fetch cannot strand `pendingSync`, caps retries at `MAX_PENDING_SYNC_RETRIES`, and stops
+ * immediately on terminal client/auth errors (4xx, missing token, invalid payload).
+ */
 export async function handlePendingSyncAlarm(
   alarm: Pick<Browser.alarms.Alarm, "name">,
   options?: PendingSyncAlarmOptions,
@@ -293,6 +303,10 @@ function onLifecycleReconcile(): void {
   void reconcilePendingSyncAlarm().catch(() => undefined);
 }
 
+/**
+ * Registers all MV3 background event listeners synchronously at worker startup and returns
+ * a teardown function used by tests.
+ */
 export function registerBackgroundListeners(options?: PendingSyncAlarmOptions): () => void {
   const onAlarm = (alarm: Browser.alarms.Alarm) => {
     void handlePendingSyncAlarm(alarm, options).catch(() => undefined);

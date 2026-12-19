@@ -240,6 +240,10 @@ async function queryWindowTabGroups(windowId: number): Promise<Browser.tabGroups
   }
 }
 
+/**
+ * Queries current-window browser tabs and native Chrome Tab Groups, excluding browser
+ * newtab pages and Open TabTab's own origin while sanitizing favicons and sorting by tab index.
+ */
 export async function queryCurrentWindowSession(
   options?: QuerySessionOptions,
 ): Promise<LiveSessionSnapshot> {
@@ -307,6 +311,10 @@ export async function queryCurrentWindowSession(
   return { tabs, groupsById };
 }
 
+/**
+ * Groups contiguous tabs sharing a valid Chrome Tab Group ID into collapsible group entries
+ * while leaving ungrouped tabs as standalone rows, honoring the user's `asc` / `desc` sort order.
+ */
 export function buildSessionEntries(
   tabs: readonly LiveTab[],
   groupsById: Record<number, LiveTabGroup>,
@@ -418,6 +426,11 @@ function clampInsertIndex(length: number, targetIndex?: number): number {
   return Math.max(0, Math.min(length, targetIndex));
 }
 
+/**
+ * Saves live browser tabs into a new Collection in `spaceId`.
+ * Data-safety invariant: persists to `chrome.storage.local` first, and only closes
+ * non-pinned live tabs after storage succeeds (skipped when `!closeTabs || keepOpen`).
+ */
 export async function stashTabsAsCollection(
   options: StashTabsAsCollectionOptions,
 ): Promise<StashCollectionResult | null> {
@@ -476,6 +489,7 @@ export async function stashTabsAsCollection(
   return { collection, closedTabIds };
 }
 
+/** Stashes a live Chrome Tab Group into a Collection, preserving its title and native 9-color badge. */
 export async function stashChromeTabGroup(
   options: StashChromeTabGroupOptions,
 ): Promise<StashCollectionResult | null> {
@@ -491,6 +505,10 @@ export async function stashChromeTabGroup(
   });
 }
 
+/**
+ * Stashes a single dragged live tab into an existing Collection at `targetIndex`,
+ * persisting first and only closing the live tab afterward when unpinned and `closeTabs && !keepOpen`.
+ */
 export async function stashLiveTabToCollection(
   options: StashLiveTabToCollectionOptions,
 ): Promise<StashLiveTabResult | null> {
@@ -547,6 +565,7 @@ export async function stashLiveTabToCollection(
   return { item, closed };
 }
 
+/** Opens a saved Tab card respecting `openTabMode` (`newtab` vs `replace`) and background click modifiers. */
 export async function openSavedTab(
   tab: SavedTabItem,
   options: OpenSavedTabOptions,
@@ -574,6 +593,11 @@ export async function openSavedTab(
   return typeof created.id === "number" ? created.id : null;
 }
 
+/**
+ * Opens all `type: "tab"` URLs in a Collection (skipping `type: "note"` items).
+ * When `openAsGroup` is enabled, groups created tabs via `chrome.tabs.group` and restores
+ * the Collection's `{ title, color }` metadata. Continues past individual tab-creation errors.
+ */
 export async function openCollectionTabs(
   collection: Collection,
   options: OpenCollectionTabsOptions,

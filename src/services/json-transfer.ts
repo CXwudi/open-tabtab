@@ -104,6 +104,10 @@ export function serializeWorkspace(workspace: OpenTabTabExportV1): string {
   return JSON.stringify(sanitized, null, 2);
 }
 
+/**
+ * Parses and validates a raw JSON string against `OpenTabTabExportV1`,
+ * sanitizing favicons and deduplicating any colliding entity IDs.
+ */
 export function parseWorkspaceImport(rawJson: string): OpenTabTabExportV1 {
   let decoded: unknown;
   try {
@@ -126,6 +130,10 @@ export function parseWorkspaceImport(rawJson: string): OpenTabTabExportV1 {
   return ensureUniqueWorkspaceIds(sanitizeWorkspaceFavicons(parsed.data));
 }
 
+/**
+ * Purely merges `incoming.spaces` into `current.spaces` in natural order.
+ * Replaces untouched empty starter spaces on fresh installs and regenerates colliding IDs.
+ */
 export function mergeWorkspaces(
   current: OpenTabTabExportV1,
   incoming: OpenTabTabExportV1,
@@ -149,6 +157,7 @@ export function mergeWorkspaces(
   };
 }
 
+/** Exports the current local workspace as a sanitized, 2-space formatted v1 JSON backup. */
 export async function exportWorkspaceJson(
   date?: Date,
 ): Promise<{ filename: string; content: string }> {
@@ -159,6 +168,7 @@ export async function exportWorkspaceJson(
   };
 }
 
+/** Validates and persists an imported v1 JSON backup in either `"replace"` or `"merge"` mode. */
 export async function importWorkspaceJson(
   rawJson: string,
   mode: ImportMode,
