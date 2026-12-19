@@ -17,6 +17,31 @@ export default defineConfig({
       48: "icon/48.png",
       128: "icon/128.png",
     },
+    action: {
+      default_title: "Open TabTab",
+      default_icon: {
+        16: "icon/16.png",
+        32: "icon/32.png",
+        48: "icon/48.png",
+        128: "icon/128.png",
+      },
+    },
+    commands: {
+      "open-dashboard": {
+        suggested_key: {
+          default: "Ctrl+Shift+O",
+          mac: "Command+Shift+O",
+        },
+        description: "Open Open TabTab in a new tab",
+      },
+      "focus-dashboard": {
+        suggested_key: {
+          default: "Ctrl+Shift+P",
+          mac: "Command+Shift+P",
+        },
+        description: "Focus or open Open TabTab",
+      },
+    },
     permissions: ["storage", "tabs", "tabGroups", "unlimitedStorage", "alarms"],
   },
 });
