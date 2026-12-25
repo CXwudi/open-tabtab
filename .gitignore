@@ -21,6 +21,7 @@ Thumbs.db
 !.env.example
 *.png
 !public/icon/*.png
+!store/*.png
 *.webm
 *.mp4
 *.har
