@@ -10,7 +10,7 @@ Copy-ready metadata, listing text, assets, and Privacy Practices answers for the
 - Language: `English`
 - Homepage URL: `https://github.com/CXwudi/open-tabtab`
 - Support URL: `https://github.com/CXwudi/open-tabtab/issues`
-- Privacy Policy URL: `https://github.com/CXwudi/open-tabtab/blob/main/PRIVACY.md` (push `PRIVACY.md` to `main` before submitting)
+- Privacy Policy URL: `https://github.com/CXwudi/open-tabtab/blob/main/PRIVACY.md`
 
 ### Detailed Description
 
@@ -64,3 +64,24 @@ Select `No, I am not using remote code`. All JavaScript and CSS are bundled in t
   - Website content / user-authored content (Markdown notes and collection names)
   - Authentication information (optional GitHub PAT stored in `chrome.storage.local` and sent only to `api.github.com` when Gist sync is used)
 - Check all three Limited Use certifications.
+
+## Automated Release (GitHub Actions)
+
+Workflows in `.github/workflows/ci.yml` and `.github/workflows/release.yml` run `mise run ci`, package the MV3 ZIP, attach it to the GitHub Release, and submit it to Chrome Web Store API v2 via `wxt submit`.
+
+### One-Time Setup
+
+1. Create the extension item once in the Chrome Web Store Developer Dashboard (upload an initial ZIP and fill Store Listing and Privacy Practices) to obtain your Extension ID and Publisher ID. Save as draft if you want GitHub Actions to submit the first release.
+2. In Google Cloud Console, enable the Chrome Web Store API, create a Service Account (no IAM roles required), and download a JSON key.
+3. In the Chrome Web Store Developer Dashboard under Account, add the Service Account email.
+4. Add four GitHub repository secrets under Settings -> Secrets and variables -> Actions:
+   - `CHROME_PUBLISHER_ID`: Publisher ID from the Chrome Web Store Account page
+   - `CHROME_EXTENSION_ID`: 32-character Extension ID from the item URL
+   - `CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL`: `client_email` from the Service Account JSON key
+   - `CHROME_SERVICE_ACCOUNT_PRIVATE_KEY`: `private_key` from the Service Account JSON key
+5. Verify credentials by running Actions -> Release -> Run workflow with `dry_run: true`.
+
+### Releasing a Version
+
+1. Bump `version` in `package.json`, commit, and push to `main`.
+2. Publish a GitHub Release with a matching tag (`vX.Y.Z`, non-prerelease). The workflow verifies the tag matches `package.json`, runs `mise run ci`, uploads the ZIP to the GitHub Release, and submits to Chrome Web Store with `DEFAULT_PUBLISH`.
