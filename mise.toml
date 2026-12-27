@@ -8,6 +8,7 @@ agent-browser = "0.45"
 
 [tasks.install]
 description = "Install dependencies and generate WXT types"
+# Single command forwards extra args to pnpm (e.g. `mise run install -- --frozen-lockfile`)
 run = "pnpm install"
 
 [tasks.prepare]

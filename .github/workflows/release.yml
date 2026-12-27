@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate Chrome Web Store credentials without uploading or submitting"
+        type: boolean
+        default: true
+      skip_submit_review:
+        description: "Upload ZIP draft to Chrome Web Store without submitting for review"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release-chrome-web-store
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup
+
+      - name: Validate version and resolve ZIP path
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          pkg_version="$(node -p 'require("./package.json").version')"
+          if [[ "$EVENT_NAME" == "release" ]]; then
+            if [[ "$RELEASE_TAG" != "v${pkg_version}" && "$RELEASE_TAG" != "${pkg_version}" ]]; then
+              echo "::error::Release tag (${RELEASE_TAG}) does not match package.json version (${pkg_version})."
+              exit 1
+            fi
+          fi
+          zip_path=".output/open-tabtab-${pkg_version}-chrome.zip"
+          echo "version=${pkg_version}" >> "$GITHUB_OUTPUT"
+          echo "zip_path=${zip_path}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Chrome Web Store ZIP
+        env:
+          ZIP_PATH: ${{ steps.meta.outputs.zip_path }}
+        run: |
+          mise run zip
+          if [[ ! -f "$ZIP_PATH" ]]; then
+            echo "::error::Expected packaged ZIP not found at ${ZIP_PATH}"
+            exit 1
+          fi
+
+      - name: Upload ZIP to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          ZIP_PATH: ${{ steps.meta.outputs.zip_path }}
+        run: gh release upload "$RELEASE_TAG" "$ZIP_PATH" --clobber
+
+      - name: Publish to Chrome Web Store
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+          SKIP_SUBMIT_INPUT: ${{ inputs.skip_submit_review }}
+          ZIP_PATH: ${{ steps.meta.outputs.zip_path }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
+        run: |
+          for secret_name in \
+            CHROME_PUBLISHER_ID \
+            CHROME_EXTENSION_ID \
+            CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL \
+            CHROME_SERVICE_ACCOUNT_PRIVATE_KEY; do
+            if [[ -z "${!secret_name}" ]]; then
+              echo "::error::Missing required repository secret: ${secret_name}"
+              exit 1
+            fi
+          done
+
+          # Normalize literal \n escapes if the private_key value was copied directly from JSON.
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY="$(node -e 'process.stdout.write(process.env.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY.replace(/\\n/g, "\n"))')"
+          export CHROME_SERVICE_ACCOUNT_PRIVATE_KEY
+
+          args=(
+            "--chrome-api-version" "v2"
+            "--chrome-zip" "$ZIP_PATH"
+            "--chrome-publish-type" "DEFAULT_PUBLISH"
+          )
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$DRY_RUN_INPUT" == "true" ]]; then
+            args+=("--dry-run")
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$SKIP_SUBMIT_INPUT" == "true" ]]; then
+            args+=("--chrome-skip-submit-review")
+          fi
+
+          pnpm exec wxt submit "${args[@]}"
